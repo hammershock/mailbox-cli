@@ -71,6 +71,7 @@ class IMAPClient:
                     self._client.starttls(ctx)
 
             self._client.login(cfg.username, self._credential)
+            self._announce_client()
         except imapclient.exceptions.LoginError as exc:
             raise IMAPError(
                 f"Authentication failed for {self.account.email}.\n"
@@ -161,24 +162,59 @@ class IMAPClient:
         unread_only: bool = False,
         limit: int = 50,
     ) -> List[MessageSummary]:
-        """Search messages using IMAP SEARCH criteria."""
-        criteria: List = []
+        """Search messages.
 
+        Use server-side IMAP SEARCH only for coarse filters that are broadly
+        interoperable (date range / unread). Then filter decoded subject/from
+        locally. This avoids provider-specific SEARCH bugs and charset issues
+        (e.g. 163/Foxmail quirks, non-ASCII subjects).
+        """
+        self._ensure_connected()
+        self._select_folder(folder, readonly=True)
+
+        server_criteria: List = []
         if unread_only:
-            criteria.append("UNSEEN")
-        if subject:
-            criteria += ["SUBJECT", subject]
-        if from_addr:
-            criteria += ["FROM", from_addr]
+            server_criteria.append("UNSEEN")
         if since:
-            criteria += ["SINCE", since.strftime("%d-%b-%Y")]
+            server_criteria += ["SINCE", since.strftime("%d-%b-%Y")]
         if before:
-            criteria += ["BEFORE", before.strftime("%d-%b-%Y")]
+            server_criteria += ["BEFORE", before.strftime("%d-%b-%Y")]
+        if not server_criteria:
+            server_criteria = ["ALL"]
 
-        if not criteria:
-            criteria = ["ALL"]
+        uids: List[int] = self._client.search(server_criteria)  # type: ignore[union-attr]
+        if not uids:
+            return []
 
-        return self.list_messages(folder=folder, limit=limit, search_criteria=criteria)
+        uids.reverse()  # newest first
+        response = self._client.fetch(  # type: ignore[union-attr]
+            uids, ["FLAGS", "ENVELOPE", "RFC822.SIZE"]
+        )
+
+        subject_query = (subject or "").casefold()
+        from_query = (from_addr or "").casefold()
+        matches: List[MessageSummary] = []
+
+        for uid in uids:
+            data = response.get(uid)
+            if data is None:
+                continue
+            summary = self._parse_summary(uid, data)
+
+            if subject_query and subject_query not in summary.subject.casefold():
+                continue
+            if from_query and from_query not in summary.from_addr.casefold():
+                continue
+            if since and summary.date and summary.date < since:
+                continue
+            if before and summary.date and summary.date >= before:
+                continue
+
+            matches.append(summary)
+            if len(matches) >= limit:
+                break
+
+        return matches
 
     # ------------------------------------------------------------------
     # Message fetching
@@ -282,11 +318,17 @@ class IMAPClient:
             use_trash: If True, attempt to move to Trash instead of hard-deleting.
         """
         self._ensure_connected()
-        self._select_folder(folder)
+        self._select_folder(folder, readonly=False)
 
         if use_trash:
-            # Try common trash folder names
-            trash_candidates = ["Trash", "[Gmail]/Trash", "Deleted Messages", "Deleted Items", "Junk"]
+            trash_candidates = [
+                "Trash",
+                "[Gmail]/Trash",
+                "[Gmail]/已删除邮件",
+                "Deleted Messages",
+                "Deleted Items",
+                "已删除",
+            ]
             folders = self.list_folders()
             trash_folder = next((f for f in trash_candidates if f in folders), None)
             if trash_folder:
@@ -294,9 +336,16 @@ class IMAPClient:
                     self._client.move(uids, trash_folder)  # type: ignore[union-attr]
                     return
                 except Exception:
-                    pass  # Fall through to hard delete
+                    try:
+                        self._client.copy(uids, trash_folder)  # type: ignore[union-attr]
+                        self._select_folder(folder, readonly=False)
+                        self._client.delete_messages(uids)  # type: ignore[union-attr]
+                        self._client.expunge()  # type: ignore[union-attr]
+                        return
+                    except Exception:
+                        pass  # Fall through to hard delete
 
-        # Hard delete: mark \\Deleted then expunge
+        self._select_folder(folder, readonly=False)
         self._client.delete_messages(uids)  # type: ignore[union-attr]
         self._client.expunge()  # type: ignore[union-attr]
 
@@ -313,7 +362,10 @@ class IMAPClient:
     def test_connection(self) -> None:
         """Test IMAP connectivity and authentication. Raises IMAPError on failure."""
         self.connect()
-        self.disconnect()
+        try:
+            self._select_folder("INBOX", readonly=True)
+        finally:
+            self.disconnect()
 
     # ------------------------------------------------------------------
     # Internal
@@ -322,6 +374,42 @@ class IMAPClient:
     def _ensure_connected(self) -> None:
         if self._client is None:
             raise IMAPError("Not connected. Use as a context manager or call connect() first.")
+
+    def _announce_client(self) -> None:
+        """Send IMAP ID when supported.
+
+        Some providers (notably 163/Coremail) accept LOGIN but reject later
+        SELECT/EXAMINE commands as an "Unsafe Login" unless the client first
+        identifies itself via the IMAP ID extension.
+
+        This is a best-effort compatibility handshake: skip silently when the
+        server does not advertise ID or rejects the request.
+        """
+        if self._client is None:
+            return
+        try:
+            caps = self._client.capabilities()
+        except Exception:
+            return
+
+        normalized = {
+            cap.decode("ascii", errors="ignore").upper() if isinstance(cap, bytes) else str(cap).upper()
+            for cap in caps
+        }
+        if "ID" not in normalized:
+            return
+
+        try:
+            self._client.id_(
+                {
+                    "name": "mailbox-cli",
+                    "version": "0.1.0",
+                    "vendor": "OpenClaw",
+                    "contact": self.account.email,
+                }
+            )
+        except Exception:
+            pass
 
     def _select_folder(self, folder: str, readonly: bool = True) -> None:
         """Select a folder, falling back to read-write if EXAMINE is blocked.

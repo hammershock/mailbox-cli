@@ -79,7 +79,7 @@ def print_inbox_table(
         header_style="bold cyan",
         expand=True,
     )
-    table.add_column("UID", style="dim", no_wrap=True, width=6)
+    table.add_column("UID", style="dim", no_wrap=True, min_width=6, max_width=12)
     table.add_column("", width=2, no_wrap=True)          # read/unread indicator
     table.add_column("From", min_width=20, max_width=30)
     table.add_column("Subject", ratio=2)
