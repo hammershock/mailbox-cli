@@ -647,48 +647,40 @@ def cmd_info(account_email: Optional[str]) -> None:
             print_error(str(exc))
             sys.exit(1)
 
-    # Account details
-    console.print(f"\n[bold cyan]Account:[/] {acct.email}")
+    # Header line: email  [name]  provider
+    parts = [f"[bold]{acct.email}[/]"]
     if acct.display_name:
-        console.print(f"[bold cyan]Name:[/]    {acct.display_name}")
+        parts.append(f"[dim]{acct.display_name}[/]")
     if acct.provider:
-        console.print(f"[bold cyan]Provider:[/] {acct.provider}")
+        parts.append(f"[dim cyan]{acct.provider}[/]")
+    console.print("  ".join(parts))
 
     # Quota
     if quota:
-        console.print()
         for resource, used, limit in quota:
             if limit == 0:
-                console.print(f"[bold]{resource}:[/] {used} (no limit)")
+                console.print(f"[dim]{resource}:[/] {used}")
                 continue
             pct = used / limit
-            bar_width = 30
+            bar_width = 24
             filled = int(bar_width * pct)
             bar = "█" * filled + "░" * (bar_width - filled)
             color = "red" if pct >= 0.9 else "yellow" if pct >= 0.7 else "green"
-            if resource == "STORAGE":
-                used_str = format_size(used * 1024)
-                limit_str = format_size(limit * 1024)
-            else:
-                used_str, limit_str = str(used), str(limit)
-            console.print(
-                f"[bold]{resource}:[/] [{color}]{bar}[/] "
-                f"{used_str} / {limit_str} ({pct:.1%})"
-            )
-    else:
-        console.print("\n[dim]Quota information not available for this server.[/]")
+            used_str = format_size(used * 1024) if resource == "STORAGE" else str(used)
+            limit_str = format_size(limit * 1024) if resource == "STORAGE" else str(limit)
+            console.print(f"[dim]{resource}[/] [{color}]{bar}[/] {used_str}/{limit_str} [dim]({pct:.1%})[/]")
 
     # Folder stats
     if folder_stats:
-        console.print()
         table = Table(
-            title="Folder Statistics",
-            box=rbox.ROUNDED,
-            header_style="bold cyan",
+            box=rbox.SIMPLE,
             show_header=True,
+            header_style="dim",
+            padding=(0, 1),
+            show_edge=False,
         )
-        table.add_column("Folder", ratio=2)
-        table.add_column("Messages", justify="right")
+        table.add_column("Folder")
+        table.add_column("Msg", justify="right")
         table.add_column("Unread", justify="right")
         table.add_column("Recent", justify="right")
 
@@ -696,13 +688,13 @@ def cmd_info(account_email: Optional[str]) -> None:
             unread_str = (
                 Text(str(s["unseen"]), style="bold yellow")
                 if s["unseen"] > 0
-                else str(s["unseen"])
+                else Text(str(s["unseen"]), style="dim")
             )
             table.add_row(
                 folder,
                 str(s["messages"]),
                 unread_str,
-                str(s["recent"]),
+                Text(str(s["recent"]), style="dim"),
             )
 
         console.print(table)
