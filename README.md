@@ -21,22 +21,16 @@ mbox send --to alice@example.com   # Send an email
 
 ## Installation
 
-### From PyPI (once published)
-
-```bash
-pip install mailbox-cli
-```
-
 ### From GitHub (latest)
 
 ```bash
-pip install git+https://github.com/yourusername/mailbox-cli.git
+pip install git+https://github.com/hammershock/mailbox-cli.git
 ```
 
 ### For development
 
 ```bash
-git clone https://github.com/yourusername/mailbox-cli.git
+git clone https://github.com/hammershock/mailbox-cli.git
 cd mailbox-cli
 pip install -e ".[dev]"
 ```
@@ -226,18 +220,6 @@ ruff check .
 # Type check
 mypy mailbox_cli
 ```
-
----
-
-## Contributing
-
-Pull requests are welcome! Please:
-
-1. Fork the repository
-2. Create a feature branch (`git checkout -b feat/my-feature`)
-3. Add tests for new functionality
-4. Run `pytest` and `ruff check .` before submitting
-5. Open a pull request
 
 ---
 
