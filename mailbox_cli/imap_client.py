@@ -374,11 +374,11 @@ class IMAPClient:
         """
         self._ensure_connected()
         try:
+            _, quotas = self._client.get_quota_root("INBOX")  # type: ignore[union-attr]
             result = []
-            for _, limits in self._client.get_quota_root("INBOX"):  # type: ignore[union-attr]
-                for resource, used, limit in limits:
-                    name = resource.decode() if isinstance(resource, bytes) else str(resource)
-                    result.append((name, used, limit))
+            for q in quotas:
+                name = q.resource if isinstance(q.resource, str) else q.resource.decode()
+                result.append((name, q.usage, q.limit))
             return result or None
         except Exception:
             return None
