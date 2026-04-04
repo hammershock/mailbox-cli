@@ -351,13 +351,58 @@ class IMAPClient:
 
     def mark_read(self, uids: List[int], folder: str = "INBOX") -> None:
         self._ensure_connected()
-        self._select_folder(folder)
+        self._select_folder(folder, readonly=False)
         self._client.add_flags(uids, [b"\\Seen"])  # type: ignore[union-attr]
 
     def mark_unread(self, uids: List[int], folder: str = "INBOX") -> None:
         self._ensure_connected()
-        self._select_folder(folder)
+        self._select_folder(folder, readonly=False)
         self._client.remove_flags(uids, [b"\\Seen"])  # type: ignore[union-attr]
+
+    def flag_messages(self, uids: List[int], folder: str = "INBOX") -> None:
+        """Star / flag messages (sets \\Flagged)."""
+        self._ensure_connected()
+        self._select_folder(folder, readonly=False)
+        self._client.add_flags(uids, [b"\\Flagged"])  # type: ignore[union-attr]
+
+    def unflag_messages(self, uids: List[int], folder: str = "INBOX") -> None:
+        """Remove star / flag from messages (clears \\Flagged)."""
+        self._ensure_connected()
+        self._select_folder(folder, readonly=False)
+        self._client.remove_flags(uids, [b"\\Flagged"])  # type: ignore[union-attr]
+
+    def move_messages(self, uids: List[int], dest_folder: str, src_folder: str = "INBOX") -> None:
+        """Move messages to another folder (MOVE extension or COPY+DELETE fallback)."""
+        self._ensure_connected()
+        self._select_folder(src_folder, readonly=False)
+        try:
+            self._client.move(uids, dest_folder)  # type: ignore[union-attr]
+        except Exception:
+            self._client.copy(uids, dest_folder)  # type: ignore[union-attr]
+            self._client.delete_messages(uids)  # type: ignore[union-attr]
+            self._client.expunge()  # type: ignore[union-attr]
+
+    def archive_messages(self, uids: List[int], folder: str = "INBOX") -> str:
+        """Move messages to the archive folder. Returns the archive folder name used."""
+        self._ensure_connected()
+        all_folders = self.list_folders()
+        archive_candidates = [
+            "[Gmail]/All Mail",
+            "[Gmail]/所有邮件",
+            "Archive",
+            "已归档",
+            "Archived",
+        ]
+        archive_folder = next((f for f in archive_candidates if f in all_folders), None)
+        if archive_folder is None:
+            # Create an Archive folder if none found
+            archive_folder = "Archive"
+            try:
+                self._client.create_folder(archive_folder)  # type: ignore[union-attr]
+            except Exception:
+                raise IMAPError("Could not find or create an archive folder.")
+        self.move_messages(uids, archive_folder, src_folder=folder)
+        return archive_folder
 
     def test_connection(self) -> None:
         """Test IMAP connectivity and authentication. Raises IMAPError on failure."""

@@ -460,6 +460,133 @@ def cmd_search(
 
 
 # ---------------------------------------------------------------------------
+# mbox mark
+# ---------------------------------------------------------------------------
+
+@click.command("mark")
+@click.argument("uids", nargs=-1, required=True, type=int, metavar="UID [UID …]")
+@click.option("--account", "-a", "account_email", default=None, metavar="EMAIL")
+@click.option("--folder", "-f", default="INBOX", show_default=True)
+@click.option("--unread", "state", flag_value="unread", help="Mark as unread.")
+@click.option("--read",   "state", flag_value="read",   default=True, help="Mark as read (default).")
+@click.option("--flag",   "state", flag_value="flag",   help="Star / flag the message(s).")
+@click.option("--unflag", "state", flag_value="unflag", help="Remove star / flag.")
+def cmd_mark(
+    uids: tuple,
+    account_email: Optional[str],
+    folder: str,
+    state: str,
+) -> None:
+    """Mark messages as read, unread, flagged, or unflagged.
+
+    \b
+    Examples:
+      mbox mark 42                     # mark as read
+      mbox mark 42 43 44 --unread      # mark multiple as unread
+      mbox mark 42 --flag              # star a message
+      mbox mark 42 --unflag
+    """
+    _, acct, credential = _get_store_and_account(account_email)
+    if acct.imap is None:
+        print_error(f"Account '{acct.email}' has no IMAP configuration.")
+        sys.exit(1)
+
+    uid_list = list(uids)
+    actions = {
+        "read":   ("Marked as read",    lambda c: c.mark_read(uid_list, folder)),
+        "unread": ("Marked as unread",  lambda c: c.mark_unread(uid_list, folder)),
+        "flag":   ("Flagged",           lambda c: c.flag_messages(uid_list, folder)),
+        "unflag": ("Unflagged",         lambda c: c.unflag_messages(uid_list, folder)),
+    }
+    label, action = actions[state]
+
+    try:
+        with IMAPClient(acct, credential) as client:
+            action(client)
+    except IMAPError as exc:
+        print_error(str(exc))
+        sys.exit(1)
+
+    print_success(f"{label}: {len(uid_list)} message(s).")
+
+
+# ---------------------------------------------------------------------------
+# mbox move
+# ---------------------------------------------------------------------------
+
+@click.command("move")
+@click.argument("uids", nargs=-1, required=True, type=int, metavar="UID [UID …]")
+@click.argument("dest")
+@click.option("--account", "-a", "account_email", default=None, metavar="EMAIL")
+@click.option("--folder", "-f", default="INBOX", show_default=True,
+              help="Source folder.")
+def cmd_move(
+    uids: tuple,
+    dest: str,
+    account_email: Optional[str],
+    folder: str,
+) -> None:
+    """Move messages to another folder.
+
+    \b
+    Examples:
+      mbox move 42 Work
+      mbox move 10 11 12 "[Gmail]/All Mail"
+      mbox move 42 --folder Sent Archive
+    """
+    _, acct, credential = _get_store_and_account(account_email)
+    if acct.imap is None:
+        print_error(f"Account '{acct.email}' has no IMAP configuration.")
+        sys.exit(1)
+
+    uid_list = list(uids)
+    try:
+        with IMAPClient(acct, credential) as client:
+            client.move_messages(uid_list, dest_folder=dest, src_folder=folder)
+    except IMAPError as exc:
+        print_error(str(exc))
+        sys.exit(1)
+
+    print_success(f"Moved {len(uid_list)} message(s) → {dest}")
+
+
+# ---------------------------------------------------------------------------
+# mbox archive
+# ---------------------------------------------------------------------------
+
+@click.command("archive")
+@click.argument("uids", nargs=-1, required=True, type=int, metavar="UID [UID …]")
+@click.option("--account", "-a", "account_email", default=None, metavar="EMAIL")
+@click.option("--folder", "-f", default="INBOX", show_default=True)
+def cmd_archive(
+    uids: tuple,
+    account_email: Optional[str],
+    folder: str,
+) -> None:
+    """Archive messages (move to archive / All Mail folder).
+
+    \b
+    Examples:
+      mbox archive 42
+      mbox archive 10 11 12
+    """
+    _, acct, credential = _get_store_and_account(account_email)
+    if acct.imap is None:
+        print_error(f"Account '{acct.email}' has no IMAP configuration.")
+        sys.exit(1)
+
+    uid_list = list(uids)
+    try:
+        with IMAPClient(acct, credential) as client:
+            dest = client.archive_messages(uid_list, folder=folder)
+    except IMAPError as exc:
+        print_error(str(exc))
+        sys.exit(1)
+
+    print_success(f"Archived {len(uid_list)} message(s) → {dest}")
+
+
+# ---------------------------------------------------------------------------
 # mbox info
 # ---------------------------------------------------------------------------
 
