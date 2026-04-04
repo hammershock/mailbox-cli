@@ -551,39 +551,73 @@ def cmd_move(
 
 
 # ---------------------------------------------------------------------------
-# mbox archive
+# mbox mkdir / rmdir
 # ---------------------------------------------------------------------------
 
-@click.command("archive")
-@click.argument("uids", nargs=-1, required=True, type=int, metavar="UID [UID …]")
+@click.command("mkdir")
+@click.argument("folder")
 @click.option("--account", "-a", "account_email", default=None, metavar="EMAIL")
-@click.option("--folder", "-f", default="INBOX", show_default=True)
-def cmd_archive(
-    uids: tuple,
-    account_email: Optional[str],
-    folder: str,
-) -> None:
-    """Archive messages (move to archive / All Mail folder).
-
-    \b
-    Examples:
-      mbox archive 42
-      mbox archive 10 11 12
-    """
+def cmd_mkdir(folder: str, account_email: Optional[str]) -> None:
+    """Create a new mail folder."""
     _, acct, credential = _get_store_and_account(account_email)
     if acct.imap is None:
         print_error(f"Account '{acct.email}' has no IMAP configuration.")
         sys.exit(1)
-
-    uid_list = list(uids)
     try:
         with IMAPClient(acct, credential) as client:
-            dest = client.archive_messages(uid_list, folder=folder)
+            client.create_folder(folder)
     except IMAPError as exc:
         print_error(str(exc))
         sys.exit(1)
+    print_success(f"Created folder: {folder}")
 
-    print_success(f"Archived {len(uid_list)} message(s) → {dest}")
+
+@click.command("rmdir")
+@click.argument("folder")
+@click.option("--account", "-a", "account_email", default=None, metavar="EMAIL")
+@click.option("--yes", "-y", is_flag=True, help="Skip confirmation prompt.")
+def cmd_rmdir(folder: str, account_email: Optional[str], yes: bool) -> None:
+    """Delete a mail folder (folder must be empty)."""
+    _, acct, credential = _get_store_and_account(account_email)
+    if acct.imap is None:
+        print_error(f"Account '{acct.email}' has no IMAP configuration.")
+        sys.exit(1)
+    if not yes:
+        click.confirm(f"Delete folder '{folder}'?", abort=True)
+    try:
+        with IMAPClient(acct, credential) as client:
+            client.delete_folder(folder)
+    except IMAPError as exc:
+        print_error(str(exc))
+        sys.exit(1)
+    print_success(f"Deleted folder: {folder}")
+
+
+# ---------------------------------------------------------------------------
+# mbox empty-trash
+# ---------------------------------------------------------------------------
+
+@click.command("empty-trash")
+@click.option("--account", "-a", "account_email", default=None, metavar="EMAIL")
+@click.option("--yes", "-y", is_flag=True, help="Skip confirmation prompt.")
+def cmd_empty_trash(account_email: Optional[str], yes: bool) -> None:
+    """Permanently delete all messages in the Trash folder."""
+    _, acct, credential = _get_store_and_account(account_email)
+    if acct.imap is None:
+        print_error(f"Account '{acct.email}' has no IMAP configuration.")
+        sys.exit(1)
+    if not yes:
+        click.confirm("Permanently delete all messages in Trash?", abort=True)
+    try:
+        with IMAPClient(acct, credential) as client:
+            count = client.empty_trash()
+    except IMAPError as exc:
+        print_error(str(exc))
+        sys.exit(1)
+    if count:
+        print_success(f"Emptied Trash: {count} message(s) permanently deleted.")
+    else:
+        print_info("Trash is already empty.")
 
 
 # ---------------------------------------------------------------------------

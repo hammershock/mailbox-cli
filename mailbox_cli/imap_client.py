@@ -382,27 +382,44 @@ class IMAPClient:
             self._client.delete_messages(uids)  # type: ignore[union-attr]
             self._client.expunge()  # type: ignore[union-attr]
 
-    def archive_messages(self, uids: List[int], folder: str = "INBOX") -> str:
-        """Move messages to the archive folder. Returns the archive folder name used."""
+    def create_folder(self, folder: str) -> None:
+        """Create a new mail folder."""
         self._ensure_connected()
-        all_folders = self.list_folders()
-        archive_candidates = [
-            "[Gmail]/All Mail",
-            "[Gmail]/所有邮件",
-            "Archive",
-            "已归档",
-            "Archived",
+        try:
+            self._client.create_folder(folder)  # type: ignore[union-attr]
+        except Exception as exc:
+            raise IMAPError(f"Could not create folder '{folder}': {exc}") from exc
+
+    def delete_folder(self, folder: str) -> None:
+        """Delete a mail folder (must be empty on most servers)."""
+        self._ensure_connected()
+        try:
+            self._client.delete_folder(folder)  # type: ignore[union-attr]
+        except Exception as exc:
+            raise IMAPError(f"Could not delete folder '{folder}': {exc}") from exc
+
+    def empty_trash(self) -> int:
+        """Permanently delete all messages in the Trash folder. Returns count deleted."""
+        self._ensure_connected()
+        trash_candidates = [
+            "Trash",
+            "[Gmail]/Trash",
+            "[Gmail]/已删除邮件",
+            "Deleted Messages",
+            "Deleted Items",
+            "已删除",
         ]
-        archive_folder = next((f for f in archive_candidates if f in all_folders), None)
-        if archive_folder is None:
-            # Create an Archive folder if none found
-            archive_folder = "Archive"
-            try:
-                self._client.create_folder(archive_folder)  # type: ignore[union-attr]
-            except Exception:
-                raise IMAPError("Could not find or create an archive folder.")
-        self.move_messages(uids, archive_folder, src_folder=folder)
-        return archive_folder
+        folders = self.list_folders()
+        trash_folder = next((f for f in trash_candidates if f in folders), None)
+        if trash_folder is None:
+            raise IMAPError("No Trash folder found for this account.")
+        self._select_folder(trash_folder, readonly=False)
+        uids = self._client.search("ALL")  # type: ignore[union-attr]
+        if not uids:
+            return 0
+        self._client.delete_messages(uids)  # type: ignore[union-attr]
+        self._client.expunge()  # type: ignore[union-attr]
+        return len(uids)
 
     def test_connection(self) -> None:
         """Test IMAP connectivity and authentication. Raises IMAPError on failure."""

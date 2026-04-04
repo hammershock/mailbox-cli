@@ -7,15 +7,17 @@ import click
 from . import __version__
 from .commands.account import account_group
 from .commands.mail import (
-    cmd_archive,
     cmd_delete,
+    cmd_empty_trash,
     cmd_fetch,
     cmd_folders,
     cmd_inbox,
     cmd_info,
     cmd_mark,
+    cmd_mkdir,
     cmd_move,
     cmd_read,
+    cmd_rmdir,
     cmd_search,
     cmd_send,
 )
@@ -48,4 +50,6 @@ main.add_command(cmd_search, name="search")
 main.add_command(cmd_info, name="info")
 main.add_command(cmd_mark, name="mark")
 main.add_command(cmd_move, name="move")
-main.add_command(cmd_archive, name="archive")
+main.add_command(cmd_mkdir, name="mkdir")
+main.add_command(cmd_rmdir, name="rmdir")
+main.add_command(cmd_empty_trash, name="empty-trash")
