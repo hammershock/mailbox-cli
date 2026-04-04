@@ -11,6 +11,7 @@ from .commands.mail import (
     cmd_fetch,
     cmd_folders,
     cmd_inbox,
+    cmd_info,
     cmd_read,
     cmd_search,
     cmd_send,
@@ -41,3 +42,4 @@ main.add_command(cmd_delete, name="delete")
 main.add_command(cmd_fetch, name="fetch")
 main.add_command(cmd_folders, name="folders")
 main.add_command(cmd_search, name="search")
+main.add_command(cmd_info, name="info")

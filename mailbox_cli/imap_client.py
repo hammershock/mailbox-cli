@@ -6,7 +6,7 @@ import email as email_lib
 import ssl
 from datetime import datetime
 from email.header import decode_header as _decode_header
-from typing import List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 import imapclient
 import imapclient.exceptions
@@ -366,6 +366,40 @@ class IMAPClient:
             self._select_folder("INBOX", readonly=True)
         finally:
             self.disconnect()
+
+    def get_quota(self) -> Optional[List[Tuple[str, int, int]]]:
+        """Return [(resource, used, limit)] from IMAP QUOTA, or None if unsupported.
+
+        STORAGE resource values are in KB (per RFC 2087).
+        """
+        self._ensure_connected()
+        try:
+            result = []
+            for _, limits in self._client.get_quota_root("INBOX"):  # type: ignore[union-attr]
+                for resource, used, limit in limits:
+                    name = resource.decode() if isinstance(resource, bytes) else str(resource)
+                    result.append((name, used, limit))
+            return result or None
+        except Exception:
+            return None
+
+    def get_folder_stats(self) -> Dict[str, Dict[str, int]]:
+        """Return MESSAGES/RECENT/UNSEEN counts per folder via IMAP STATUS."""
+        self._ensure_connected()
+        stats: Dict[str, Dict[str, int]] = {}
+        for folder in self.list_folders():
+            try:
+                status = self._client.folder_status(  # type: ignore[union-attr]
+                    folder, ["MESSAGES", "RECENT", "UNSEEN"]
+                )
+                stats[folder] = {
+                    "messages": status.get(b"MESSAGES", 0),
+                    "recent":   status.get(b"RECENT",   0),
+                    "unseen":   status.get(b"UNSEEN",   0),
+                }
+            except Exception:
+                pass
+        return stats
 
     # ------------------------------------------------------------------
     # Internal

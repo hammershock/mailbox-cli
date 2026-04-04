@@ -460,6 +460,94 @@ def cmd_search(
 
 
 # ---------------------------------------------------------------------------
+# mbox info
+# ---------------------------------------------------------------------------
+
+@click.command("info")
+@click.option("--account", "-a", "account_email", default=None, metavar="EMAIL")
+def cmd_info(account_email: Optional[str]) -> None:
+    """Show mailbox quota, folder statistics, and account metadata."""
+    from rich.table import Table
+    from rich import box as rbox
+    from rich.text import Text
+
+    _, acct, credential = _get_store_and_account(account_email)
+
+    if acct.imap is None:
+        print_error(f"Account '{acct.email}' has no IMAP configuration.")
+        sys.exit(1)
+
+    with console.status("Fetching mailbox info…"):
+        try:
+            with IMAPClient(acct, credential) as client:
+                quota = client.get_quota()
+                folder_stats = client.get_folder_stats()
+        except IMAPError as exc:
+            print_error(str(exc))
+            sys.exit(1)
+
+    # Account details
+    console.print(f"\n[bold cyan]Account:[/] {acct.email}")
+    if acct.display_name:
+        console.print(f"[bold cyan]Name:[/]    {acct.display_name}")
+    if acct.provider:
+        console.print(f"[bold cyan]Provider:[/] {acct.provider}")
+
+    # Quota
+    if quota:
+        console.print()
+        for resource, used, limit in quota:
+            if limit == 0:
+                console.print(f"[bold]{resource}:[/] {used} (no limit)")
+                continue
+            pct = used / limit
+            bar_width = 30
+            filled = int(bar_width * pct)
+            bar = "█" * filled + "░" * (bar_width - filled)
+            color = "red" if pct >= 0.9 else "yellow" if pct >= 0.7 else "green"
+            if resource == "STORAGE":
+                used_str = format_size(used * 1024)
+                limit_str = format_size(limit * 1024)
+            else:
+                used_str, limit_str = str(used), str(limit)
+            console.print(
+                f"[bold]{resource}:[/] [{color}]{bar}[/] "
+                f"{used_str} / {limit_str} ({pct:.1%})"
+            )
+    else:
+        console.print("\n[dim]Quota information not available for this server.[/]")
+
+    # Folder stats
+    if folder_stats:
+        console.print()
+        table = Table(
+            title="Folder Statistics",
+            box=rbox.ROUNDED,
+            header_style="bold cyan",
+            show_header=True,
+        )
+        table.add_column("Folder", ratio=2)
+        table.add_column("Messages", justify="right")
+        table.add_column("Unread", justify="right")
+        table.add_column("Recent", justify="right")
+
+        for folder, s in sorted(folder_stats.items()):
+            unread_str = (
+                Text(str(s["unseen"]), style="bold yellow")
+                if s["unseen"] > 0
+                else str(s["unseen"])
+            )
+            table.add_row(
+                folder,
+                str(s["messages"]),
+                unread_str,
+                str(s["recent"]),
+            )
+
+        console.print(table)
+
+
+# ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
 
