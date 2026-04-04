@@ -6,7 +6,7 @@ import email as email_lib
 import ssl
 from datetime import datetime
 from email.header import decode_header as _decode_header
-from typing import Iterator, List, Optional, Tuple
+from typing import List, Optional, Tuple
 
 import imapclient
 import imapclient.exceptions
@@ -186,7 +186,12 @@ class IMAPClient:
         if not uids:
             return []
 
+        # Cap the candidate pool to avoid fetching thousands of envelopes;
+        # take the newest N messages and do client-side text filtering within them.
+        _FETCH_CAP = limit * 10
+        uids = uids[-_FETCH_CAP:]
         uids.reverse()  # newest first
+
         response = self._client.fetch(  # type: ignore[union-attr]
             uids, ["FLAGS", "ENVELOPE", "RFC822.SIZE"]
         )
@@ -204,10 +209,6 @@ class IMAPClient:
             if subject_query and subject_query not in summary.subject.casefold():
                 continue
             if from_query and from_query not in summary.from_addr.casefold():
-                continue
-            if since and summary.date and summary.date < since:
-                continue
-            if before and summary.date and summary.date >= before:
                 continue
 
             matches.append(summary)
@@ -337,15 +338,14 @@ class IMAPClient:
                     return
                 except Exception:
                     try:
+                        # MOVE not supported — fall back to COPY + DELETE
                         self._client.copy(uids, trash_folder)  # type: ignore[union-attr]
-                        self._select_folder(folder, readonly=False)
                         self._client.delete_messages(uids)  # type: ignore[union-attr]
                         self._client.expunge()  # type: ignore[union-attr]
                         return
                     except Exception:
                         pass  # Fall through to hard delete
 
-        self._select_folder(folder, readonly=False)
         self._client.delete_messages(uids)  # type: ignore[union-attr]
         self._client.expunge()  # type: ignore[union-attr]
 
@@ -376,38 +376,16 @@ class IMAPClient:
             raise IMAPError("Not connected. Use as a context manager or call connect() first.")
 
     def _announce_client(self) -> None:
-        """Send IMAP ID when supported.
+        """Send IMAP ID when supported (best-effort, silently skipped on failure).
 
-        Some providers (notably 163/Coremail) accept LOGIN but reject later
-        SELECT/EXAMINE commands as an "Unsafe Login" unless the client first
-        identifies itself via the IMAP ID extension.
-
-        This is a best-effort compatibility handshake: skip silently when the
-        server does not advertise ID or rejects the request.
+        163/Coremail servers accept LOGIN but reject SELECT/EXAMINE as
+        "Unsafe Login" unless the client identifies itself via IMAP ID first.
         """
-        if self._client is None:
-            return
         try:
-            caps = self._client.capabilities()
-        except Exception:
-            return
-
-        normalized = {
-            cap.decode("ascii", errors="ignore").upper() if isinstance(cap, bytes) else str(cap).upper()
-            for cap in caps
-        }
-        if "ID" not in normalized:
-            return
-
-        try:
-            self._client.id_(
-                {
-                    "name": "mailbox-cli",
-                    "version": "0.1.0",
-                    "vendor": "OpenClaw",
-                    "contact": self.account.email,
-                }
-            )
+            caps = self._client.capabilities()  # type: ignore[union-attr]
+            if b"ID" not in caps:
+                return
+            self._client.id_({"name": "mailbox-cli", "version": "0.1.0"})  # type: ignore[union-attr]
         except Exception:
             pass
 
